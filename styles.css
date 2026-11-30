@@ -27,7 +27,7 @@ body::before {
     content: "";
     position: fixed;
     inset: 0;
-    background: url('fondo.jpeg') center / cover no-repeat;
+    background: url('./fondo.jpeg') center / cover no-repeat;
     filter: blur(25px) brightness(0.35);
     z-index: -1;
 }
@@ -44,7 +44,7 @@ body::before {
     padding: 30px 20px;
     text-align: center;
 
-    background-image: url('fondo.jpeg');
+    background-image: url('./fondo.jpeg');
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
