@@ -3,21 +3,52 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import connectDB from './config/db.js';
 import { Invitado } from './models/invitado.js';
-import { appendInvitadoToExcel } from './services/excel.js';
+import { generarExcel } from './services/excel.js';
 
 dotenv.config();
-connectDB();
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
 
-// API Endpoint: Recibir confirmaciones
+// VALIDACIÓN DE CONTRASEÑA ADMIN
+function validarAdmin(req, res, next) {
+    const { password } = req.body;
+
+    if (
+        !process.env.ADMIN_PASSWORD ||
+        password !== process.env.ADMIN_PASSWORD
+    ) {
+        return res.status(401).json({
+            success: false,
+            error: 'Contraseña incorrecta'
+        });
+    }
+
+    next();
+}
+
+// HEALTH CHECK
+app.get('/health', (req, res) => {
+    res.status(200).json({
+        success: true,
+        status: 'online'
+    });
+});
+
+// API: RECIBIR CONFIRMACIONES
 app.post('/api/confirmar', async (req, res) => {
     try {
-        const { nombre, tomaAlcohol, problemasComida } = req.body;
-        const acompanante = req.body.acompanante ?? req.body.acompañante;
+        const {
+            nombre,
+            tomaAlcohol,
+            problemasComida
+        } = req.body;
+
+        const acompanante =
+            req.body.acompanante ??
+            req.body.acompañante;
 
         const nuevoInvitado = new Invitado({
             nombre,
@@ -28,39 +59,113 @@ app.post('/api/confirmar', async (req, res) => {
 
         await nuevoInvitado.save();
 
-        let excelSynced = false;
-        try {
-            const excelResult = await appendInvitadoToExcel(nuevoInvitado);
-            excelSynced = Boolean(excelResult?.synced);
-        } catch (excelError) {
-            console.error('❌ Error escribiendo Excel:', excelError.message);
-        }
-
         res.status(201).json({
             success: true,
-            message: 'Asistencia registrada correctamente.',
-            excelSynced,
+            message: 'Asistencia registrada correctamente.'
         });
+
     } catch (error) {
-        res.status(400).json({ success: false, error: error.message });
+        console.error(
+            'Error registrando invitado:',
+            error.message
+        );
+
+        res.status(400).json({
+            success: false,
+            error: error.message
+        });
     }
 });
 
-// API Endpoint: Obtener lista completa para el Panel Admin
-app.post('/api/admin/invitados', async (req, res) => {
-    try {
-        const { password } = req.body;
+// API: PANEL ADMIN
+app.post(
+    '/api/admin/invitados',
+    validarAdmin,
+    async (req, res) => {
+        try {
+            const lista = await Invitado.find()
+                .sort({
+                    fechaRegistro: -1,
+                    fecha: -1
+                })
+                .lean();
 
-        if (password !== process.env.ADMIN_PASSWORD) {
-            return res.status(401).json({ success: false, error: 'Contraseña incorrecta' });
+            res.json({
+                success: true,
+                invitados: lista
+            });
+
+        } catch (error) {
+            res.status(500).json({
+                success: false,
+                error: error.message
+            });
         }
-
-        const lista = await Invitado.find().sort({ fechaRegistro: -1 });
-        res.json({ success: true, invitados: lista });
-    } catch (error) {
-        res.status(500).json({ success: false, error: error.message });
     }
-});
+);
 
+// API: DESCARGAR EXCEL
+app.post(
+    '/api/admin/excel',
+    validarAdmin,
+    async (req, res) => {
+        try {
+            const invitados = await Invitado.find()
+                .sort({
+                    fechaRegistro: -1,
+                    fecha: -1
+                })
+                .lean();
+
+            const buffer = await generarExcel(invitados);
+
+            res.setHeader(
+                'Content-Type',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            );
+
+            res.setHeader(
+                'Content-Disposition',
+                'attachment; filename="Invitados-Leandro.xlsx"'
+            );
+
+            res.send(Buffer.from(buffer));
+
+        } catch (error) {
+            console.error(
+                'Error generando Excel:',
+                error.message
+            );
+
+            res.status(500).json({
+                success: false,
+                error: error.message
+            });
+        }
+    }
+);
+
+// INICIO DEL SERVIDOR
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`🚀 Servidor backend corriendo en puerto ${PORT}`));
+
+async function startServer() {
+    try {
+        await connectDB();
+
+        app.listen(PORT, () => {
+            console.log(
+                `🚀 Servidor backend corriendo en puerto ${PORT}`
+            );
+        });
+
+    } catch (error) {
+        console.error(
+            '❌ Error iniciando el servidor:',
+            error.message
+        );
+
+        process.exit(1);
+    }
+}
+
+startServer();
